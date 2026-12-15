@@ -168,9 +168,9 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .tbl-wrap.fitw{overflow-x:hidden}
 .dtable.fit{table-layout:auto;font-size:12px}
 .dtable.fit th{white-space:normal;padding:6px 3px;font-size:11px;line-height:1.25}
-.dtable.fit td{padding:6px 4px}
+.dtable.fit td{padding:5px 4px;line-height:1.2}
 .dtable.fit td.l,.dtable.cmp.fit td.l{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
-.dtable.fit .cutE{display:block;font-size:10px;color:var(--muted);font-weight:400}
+.dtable.fit .cutE{display:block;font-size:9.5px;line-height:1.1;color:var(--muted);font-weight:400}
 /* 일별: A = Net·이론원가·이론원가율(파랑) / B = 입고금액·당일원가율(주황) 비교 */
 .dtable th.ga{background:var(--blue)}
 .dtable th.gb{background:#C25E00}
@@ -767,8 +767,8 @@ function erpStoreView(v, st, mon, tab, arg) {
   }
   v.innerHTML = `${head}
     <div class="chips">${s.months.slice().reverse().map(m => `<button class="chip${m === mon ? " on" : ""}" onclick="location.replace('#/erp/${st}/${m}/${tab}')">${monChip(m)}</button>`).join("")}</div>
-    ${erpKpis(net, food, theo, open, monLabel(mon).slice(6) + " 누계 · " + monEn(mon) + " MTD")}
-    ${actualBlock(s, mon, net, theo)}
+    ${tab === "meat" ? "" : erpKpis(net, food, theo, open, monLabel(mon).slice(6) + " 누계 · " + monEn(mon) + " MTD")}
+    ${tab === "meat" ? "" : actualBlock(s, mon, net, theo)}
     <div class="tabs">${[["daily", "일별<span class=\"en2\">Daily</span>"], ["pmix", "메뉴 P-Mix<span class=\"en2\">Menu P-Mix</span>"], ["meat", "육류 과부족<span class=\"en2\">Meat Variance</span>"], ["map", `매핑필요 ${unm.length}<span class="en2">Unmapped</span>`]].map(([k, t]) => `<button class="tab${k === tab ? " on" : ""}" onclick="location.replace('#/erp/${st}/${mon}/${k}')">${t}</button>`).join("")}</div>
     ${body}
     <div class="foot">매출 기준 ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · 마지막 영업일 ${esc(s.lastDate)}<span class="en2">Sales as of ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · Last business day ${esc(s.lastDate)}</span></div>`;
