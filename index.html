@@ -508,6 +508,14 @@ function meatCalc(c) {
     dr: diff == null || !c[1] ? null : diff / c[1], usd: diff == null ? null : diff * (c[5] || 0) };
 }
 const lbFmt = v => v == null ? "-" : fmt(v, 1);
+// 재고 실사일(15·25·말일): 실제 사용량은 실사일까지의 입고·판매와 짝 (erp_data: actual[mon].cnt · meat[mon].cnt)
+const eomDay = mon => new Date(+mon.slice(0, 4), +mon.slice(5, 7), 0).getDate();
+const cntLabel = (mon, cnt) => cnt == null ? "" : cnt >= eomDay(mon) ? `${+mon.slice(5, 7)}월 말일 실사 기준` : `${+mon.slice(5, 7)}/${cnt} 실사 기준 (1~${cnt}일)`;
+const cntEn = (mon, cnt) => cnt == null ? "" : cnt >= eomDay(mon) ? "month-end count" : `count on ${+mon.slice(5, 7)}/${cnt} (days 1–${cnt})`;
+function periodSums(s, mon, cnt) {
+  const ds = s.days.filter(x => x.d.startsWith(mon) && (cnt == null || +x.d.slice(8, 10) <= cnt));
+  return { net: ds.reduce((a, x) => a + (x.net || 0), 0), theo: ds.reduce((a, x) => a + x.theo, 0) };
+}
 const sgn = (v, f) => v == null ? "-" : `<b style="color:${v > 0 ? "var(--red)" : "var(--blueDark)"}">${v > 0 ? "+" : ""}${f(v)}</b>`;
 function meatNote(rep) {
   return `<div class="note">사용해야 할 무게(Ideal) = 판매수량 × 1인분 원육(레시피 수량 ÷ 수율) ÷ 453.6g · 실제 사용(Actual) = 기초 + 입고 − 기말 (드라이브 Meat Receiving Sheet) · 차이 = 실제 − Ideal (<b style="color:var(--red)">+ 더 씀</b> / <b style="color:var(--blueDark)">− 덜 씀</b>), 차이금액 = 차이 × 평균 입고단가<br>
@@ -519,7 +527,8 @@ function meatTab(s, st, mon, sel) {
   if (!rep) return `<div class="empty">육류 자료 없음<span class="en2">No meat data</span></div>`;
   const C = rep.cuts.map(meatCalc), noClose = C.every(c => c.act == null);
   const T = C.reduce((a, c) => ({ ideal: a.ideal + c.ideal, act: a.act + (c.act || 0), diff: a.diff + (c.diff || 0), usd: a.usd + (c.usd || 0), recv: a.recv + (c.recv || 0) }), { ideal: 0, act: 0, diff: 0, usd: 0, recv: 0 });
-  let html = (noClose ? `<div class="note"><b>${monLabel(mon)}은 기말재고(월말 실사)가 아직 없어</b> 실제 사용량·차이는 월말 재고 입력 후 나옵니다. 지금은 사용해야 할 무게와 입고량만 봅니다.<span class="en2">No month-end inventory yet for ${monEn(mon)} — actual usage and variance appear after the month-end count. Showing ideal usage and purchases so far.</span></div>` : "") +
+  let html = (noClose ? `<div class="note"><b>${monLabel(mon)} 첫 재고 실사(15일) 전이라</b> 실제 사용량·차이는 실사 후(15·25·말일) 나옵니다. 지금은 월 누계 사용해야 할 무게와 입고량만 봅니다.<span class="en2">Before the first inventory count of ${monEn(mon)} (15th) — actual usage and variance appear after a count (15th, 25th, month-end). Showing month-to-date ideal usage and purchases.</span></div>`
+    : `<div class="note"><b>${cntLabel(mon, rep.cnt)}</b> · 판매·입고 모두 실사일까지<span class="en2">Based on the ${cntEn(mon, rep.cnt)} · sales & purchases through the count day</span></div>`) +
     `<div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>사용해야 할 무게<span class="en2">Ideal LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제 사용<span class="en2">Actual LB</span></th><th>차이<span class="en2">Var. LB</span></th><th>차이율<span class="en2">Var. %</span></th><th>차이금액<span class="en2">Var. $</span></th>`}</tr></thead><tbody>
     ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${esc(c.name)} ›</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${c.dr == null ? "-" : pct(c.dr)}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
     <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.ideal)}</td>${noClose ? `<td></td><td>${lbFmt(T.recv)}</td>` : `<td>${lbFmt(T.act)}</td><td>${sgn(T.diff, x => fmt(x, 1))}</td><td>${pct(ratio(T.diff, T.ideal))}</td><td>${sgn(T.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr></tfoot></table></div>`;
@@ -568,16 +577,17 @@ function erpCmpView(v, kind, mon) {
         ${names.map((n, i) => `<tr><td class="l">${esc(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${M[st][i]?.dr == null ? "-" : pct(M[st][i].dr)}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
           || `<tr><td colspan="${1 + sts.length * 3}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
         <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? pct(ratio(tot(st, "diff"), tot(st, "ideal"))) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
-      ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 기말재고(월말 실사)가 아직 없어 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
+      ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 재고 실사(15·25·말일) 전이라 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
       <div class="note">부위를 자세히 보려면 매장 화면 → '육류 과부족' 탭에서 부위를 누르세요.<span class="en2">For the basis of each cut, open a store → 'Meat Variance' tab and tap a cut.</span></div>
       ${(D[sts[0]].s.meat || {})[mon] ? meatNote(D[sts[0]].s.meat[mon]) : ""}`;
     return;
   }
   if (kind === "cost") {
     const val = st => {
-      const a = (D[st].s.actual || {})[mon] || null, net = D[st].net;
+      const a = (D[st].s.actual || {})[mon] || null;
+      const { net, theo } = a && a.cnt != null ? periodSums(D[st].s, mon, a.cnt) : D[st];
       const use = a && a.open != null && a.close != null ? a.open + a.rcv - a.close : null;
-      return { a, net, use, ar: ratio(use, net), tr: ratio(D[st].theo, net) };
+      return { a, net, use, ar: ratio(use, net), tr: ratio(theo, net) };
     };
     const V = Object.fromEntries(sts.map(st => [st, val(st)]));
     const money = x => x == null ? `<span class="warn">미입력 Not entered</span>` : usd(x, 0);
@@ -589,6 +599,7 @@ function erpCmpView(v, kind, mon) {
         ${row("기말재고금액<span class=\"en2\">Closing Inventory</span>", x => x.a ? money(x.a.close) : "-")}
         ${row("사용금액 (기초+입고−기말)<span class=\"en2\">Usage (Opening + Purchases − Closing)</span>", x => x.use == null ? "-" : usd(x.use, 0))}
         ${row("Net Sales", x => usd(x.net, 0))}
+        ${row("재고 실사 기준<span class=\"en2\">Inventory count</span>", x => x.a ? (x.a.cnt == null ? "첫 실사 전" : cntLabel(mon, x.a.cnt)) : "-")}
         ${row("재고반영 원가율 (Net Sales 기준)<span class=\"en2\">Actual Food Cost % (inventory-adjusted, of Net Sales)</span>", x => x.ar == null ? "-" : `<b>${pct(x.ar)}</b>`, "grp")}
         ${row("이론원가율 (참고)<span class=\"en2\">Theoretical Cost % (ref.)</span>", x => pct(x.tr))}
         ${row("차이 (재고반영 − 이론)<span class=\"en2\">Variance (Actual − Theoretical)</span>", x => x.ar == null || x.tr == null ? "-" : `<b style="color:var(--red)">${x.ar - x.tr >= 0 ? "+" : ""}${fmt((x.ar - x.tr) * 100, 1)}%p</b>`)}
@@ -680,24 +691,25 @@ function erpKpis(net, food, theo, days, label) {
 // 실제 푸드원가 (드라이브 Cost Calculation 입고·재고) vs 이론원가 — 모두 ÷ Net Sales
 function actualBlock(s, mon, net, theo, rcvSum) {
   const a = (s.actual || {})[mon];
+  if (a && a.cnt != null) ({ net, theo } = periodSums(s, mon, a.cnt));
   if (!a) return `<div class="note">입고·재고 자료 없음 — 드라이브 '${monLabel(mon)} Cost Calculation' 파일을 아직 받지 못했습니다.<span class="en2">No purchase/inventory data — the ${monEn(mon)} Cost Calculation file has not been received from Google Drive yet.</span></div>`;
   const hasClose = a.close != null && a.open != null;
   const use = hasClose ? a.open + a.rcv - a.close : null;
   const ar = ratio(use, net), tr = ratio(theo, net), gap = ar != null && tr != null ? ar - tr : null;
   const cats = ["채소 Veg", "육류 Meat", "가공식품 Processed", "마트·기타 Mart/Other"].map((t, j) => `${t} ${usd(a.cats[j], 0)}`).join(" · ");
   const row = (l, v, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td class="l">${l}</td><td>${v}</td></tr>`;
-  return `<div class="sec">실제 푸드원가 vs 이론원가 (Net Sales 대비) · Actual vs Theoretical Food Cost</div>
+  return `<div class="sec">실제 푸드원가 vs 이론원가 (Net Sales 대비) · Actual vs Theoretical Food Cost${a.cnt != null ? ` · ${cntLabel(mon, a.cnt)}` : ""}</div>
     <div class="tbl-wrap"><table class="dtable"><tbody>
       ${row("기초재고 (전월 Inventory)<span class=\"en2\">Opening Inventory (prior month)</span>", a.open == null ? "-" : usd(a.open, 0))}
       ${row(`당월 입고 <span class="mut" style="font-size:11px">${cats}</span><span class="en2">Purchases this month</span>`, usd(a.rcv, 0))}
-      ${row("기말재고 (당월 Inventory)<span class=\"en2\">Closing Inventory</span>", a.close == null ? `<span class="warn">드라이브 미입력 Not entered in Drive</span>` : usd(a.close, 0))}
+      ${row(`기말재고 (${a.cnt != null && a.cnt < eomDay(mon) ? a.cnt + "일 실사" : "당월 Inventory"})<span class="en2">Closing Inventory</span>`, a.close == null ? `<span class="warn">${a.cnt == null ? "첫 실사(15일) 전 Before first count" : "드라이브 미입력 Not entered in Drive"}</span>` : usd(a.close, 0))}
       ${row("실제 푸드원가 (사용금액)<span class=\"en2\">Actual Food Cost (usage)</span>", use == null ? "-" : usd(use, 0), "grp")}
       ${row("실제 푸드원가율<span class=\"en2\">Actual Food Cost %</span>", ar == null ? "-" : pct(ar), "grp")}
       ${row("이론원가율<span class=\"en2\">Theoretical Cost %</span>", pct(tr))}
       ${row("차이 (실제 − 이론)<span class=\"en2\">Variance (Actual − Theoretical)</span>", gap == null ? "-" : `<b style="color:var(--red)">${gap >= 0 ? "+" : ""}${fmt(gap * 100, 1)}%p</b>`)}
       ${row("입고 ÷ Net Sales (참고)<span class=\"en2\">Purchases ÷ Net Sales (ref.)</span>", pct(ratio(a.rcv, net)))}
     </tbody></table></div>
-    <div class="note">입고·재고 = 드라이브 Cost Calculation 시트 (수신 ${esc(a.updated || "")}). 실제 푸드원가 = 기초재고 + 입고 − 기말재고. 월 중에는 기말재고가 실사 전 값일 수 있습니다.<span class="en2">Purchases & inventory: Google Drive Cost Calculation sheet (received ${esc(a.updated || "")}). Actual food cost = opening inventory + purchases − closing inventory. Mid-month, closing inventory may be before the physical count.</span></div>`;
+    <div class="note">입고·재고 = 드라이브 Cost Calculation 시트 (수신 ${esc(a.updated || "")}). 실제 푸드원가 = 기초재고 + 입고 − 기말재고. 재고 실사는 매달 15일·25일·말일 — 실사일까지의 입고·매출로 계산합니다.<span class="en2">Purchases & inventory: Google Drive Cost Calculation sheet (received ${esc(a.updated || "")}). Actual food cost = opening inventory + purchases − closing inventory. Mid-month, closing inventory may be before the physical count.</span></div>`;
 }
 function erpStoreView(v, st, mon, tab, arg) {
   const e = ERP(), s = e.stores[st];
