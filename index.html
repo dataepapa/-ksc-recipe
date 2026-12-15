@@ -518,7 +518,7 @@ function periodSums(s, mon, cnt) {
 }
 const sgn = (v, f) => v == null ? "-" : `<b style="color:${v > 0 ? "var(--red)" : "var(--blueDark)"}">${v > 0 ? "+" : ""}${f(v)}</b>`;
 function meatNote(rep) {
-  return `<div class="note">사용해야 할 무게(Ideal) = 판매수량 × 1인분 원육(레시피 수량 ÷ 수율) ÷ 453.6g · 실제 사용(Actual) = 기초 + 입고 − 기말 (드라이브 Meat Receiving Sheet) · 차이 = 실제 − Ideal (<b style="color:var(--red)">+ 더 씀</b> / <b style="color:var(--blueDark)">− 덜 씀</b>), 차이금액 = 차이 × 평균 입고단가<br>
+  return `<div class="note">사용해야 할 무게(Ideal) = 판매수량 × 1인분 원육(레시피 수량 ÷ 수율) ÷ 453.6g · 실제 사용(Actual) = 기초 + 입고 − 기말 (드라이브 Meat Receiving Sheet) · 과부족(LB) = 실제 − Ideal (<b style="color:var(--red)">+ 더 씀</b> / <b style="color:var(--blueDark)">− 덜 씀</b>), 차이금액 = 과부족 × 평균 입고단가<br>
     레시피 ${esc(fmtMonth(rep.ver))} · ${esc(rep.rules || "")}
     <span class="en2">Ideal = qty sold × raw meat per serving (recipe qty ÷ yield) ÷ 453.6 g · Actual = opening + purchases − closing (Drive Meat Receiving Sheet) · Variance = actual − ideal (+ over / − under), $ = variance × avg purchase price · Recipe ${esc(fmtMonth(rep.ver))}</span></div>`;
 }
@@ -530,9 +530,9 @@ function meatTab(s, st, mon, sel) {
   let html = (noClose ? `<div class="note">${monLabel(mon)} 재고 자료 없음<span class="en2">No inventory data for ${monEn(mon)}</span></div>`
     : rep.cnt == null ? `<div class="note"><b>15일 실사 전 → 기말재고 = 전월 재고로 계산</b> (실제 사용 = 이번 달 입고) · 판매·입고 월 누계<span class="en2">Before the 15th count: closing = last month's inventory (actual = purchases this month) · month-to-date sales & purchases</span></div>`
     : `<div class="note"><b>${cntLabel(mon, rep.cnt)}</b> · 판매·입고 모두 실사일까지<span class="en2">Based on the ${cntEn(mon, rep.cnt)} · sales & purchases through the count day</span></div>`) +
-    `<div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>사용해야 할 무게<span class="en2">Ideal LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제 사용<span class="en2">Actual LB</span></th><th>차이<span class="en2">Var. LB</span></th><th>차이율<span class="en2">Var. %</span></th><th>차이금액<span class="en2">Var. $</span></th>`}</tr></thead><tbody>
-    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${esc(c.name)} ›</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${c.dr == null ? "-" : pct(c.dr)}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
-    <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.ideal)}</td>${noClose ? `<td></td><td>${lbFmt(T.recv)}</td>` : `<td>${lbFmt(T.act)}</td><td>${sgn(T.diff, x => fmt(x, 1))}</td><td>${pct(ratio(T.diff, T.ideal))}</td><td>${sgn(T.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr></tfoot></table></div>`;
+    `<div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>사용해야 할 무게<span class="en2">Ideal LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제 사용<span class="en2">Actual LB</span></th><th>과부족(LB)<span class="en2">Over/Short LB</span></th><th>차이금액<span class="en2">Var. $</span></th>`}</tr></thead><tbody>
+    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${esc(c.name)} ›</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
+    <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.ideal)}</td>${noClose ? `<td></td><td>${lbFmt(T.recv)}</td>` : `<td>${lbFmt(T.act)}</td><td>${sgn(T.diff, x => fmt(x, 1))}</td><td>${sgn(T.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr></tfoot></table></div>`;
   const c = C[sel];
   if (c) {
     const tq = c.menus.reduce((a, m) => a + m[2], 0);
@@ -543,7 +543,7 @@ function meatTab(s, st, mon, sel) {
       <tfoot>
         <tr><td class="l">① 사용해야 할 무게<span class="en2">Ideal</span></td><td>${qtyFmt(tq)}</td><td></td><td>${lbFmt(c.ideal)}</td></tr>
         <tr><td class="l">② 실제 사용 = 기초 ${lbFmt(c.open)} + 입고 ${lbFmt(c.recv)} − 기말 ${c.close == null ? "미입력" : lbFmt(c.close)}${rep.cnt == null ? " (전월 재고)" : ""}<span class="en2">Actual = open + purchases − closing</span></td><td></td><td></td><td>${lbFmt(c.act)}</td></tr>
-        <tr><td class="l">③ 차이 (② − ①)<span class="en2">Variance</span></td><td></td><td>${c.dr == null ? "" : pct(c.dr)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td></tr>
+        <tr><td class="l">③ 과부족 (② − ①)<span class="en2">Over/Short</span></td><td></td><td></td><td>${sgn(c.diff, x => fmt(x, 1))}</td></tr>
       </tfoot></table></div>`;
   }
   return html + meatNote(rep);
