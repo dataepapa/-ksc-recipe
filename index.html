@@ -164,6 +164,13 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .dtable .cr{color:#E8710A;font-size:10.5px;font-weight:700;margin-left:3px}
 .dtable td.mut,.dtable .mut{color:var(--muted)}
 .dtable th.l{text-align:left}
+/* 한 화면에 맞춤 (육류 과부족): 가로 스크롤 없이 줄바꿈·작은 글씨 */
+.tbl-wrap.fitw{overflow-x:hidden}
+.dtable.fit{table-layout:auto;font-size:12px}
+.dtable.fit th{white-space:normal;padding:6px 3px;font-size:11px;line-height:1.25}
+.dtable.fit td{padding:6px 4px}
+.dtable.fit td.l,.dtable.cmp.fit td.l{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+.dtable.fit .cutE{display:block;font-size:10px;color:var(--muted);font-weight:400}
 /* 일별: A = Net·이론원가·이론원가율(파랑) / B = 입고금액·당일원가율(주황) 비교 */
 .dtable th.ga{background:var(--blue)}
 .dtable th.gb{background:#C25E00}
@@ -508,6 +515,8 @@ function meatCalc(c) {
     dr: diff == null || !c[1] ? null : diff / c[1], usd: diff == null ? null : diff * (c[5] || 0) };
 }
 const lbFmt = v => v == null ? "-" : fmt(v, 1);
+// "Short Rib 3\" (갈비)" → 한글 위, 영문 아래 작게
+const cutName = n => { const m = String(n).match(/^(.*?)\s*\((.+)\)\s*$/); return m ? `${esc(m[2])}<span class="cutE">${esc(m[1])}</span>` : esc(n); };
 // 재고 실사일(15·25·말일): 실제 사용량은 실사일까지의 입고·판매와 짝 (erp_data: actual[mon].cnt · meat[mon].cnt)
 const eomDay = mon => new Date(+mon.slice(0, 4), +mon.slice(5, 7), 0).getDate();
 const cntLabel = (mon, cnt) => cnt == null ? "" : cnt >= eomDay(mon) ? `${+mon.slice(5, 7)}월 말일 실사 기준` : `${+mon.slice(5, 7)}/${cnt} 실사 기준 (1~${cnt}일)`;
@@ -530,14 +539,14 @@ function meatTab(s, st, mon, sel) {
   let html = (noClose ? `<div class="note">${monLabel(mon)} 재고 자료 없음<span class="en2">No inventory data for ${monEn(mon)}</span></div>`
     : rep.cnt == null ? `<div class="note"><b>15일 실사 전 → 기말재고 = 전월 재고로 계산</b> (실제 사용 = 이번 달 입고) · 판매·입고 월 누계<span class="en2">Before the 15th count: closing = last month's inventory (actual = purchases this month) · month-to-date sales & purchases</span></div>`
     : `<div class="note"><b>${cntLabel(mon, rep.cnt)}</b> · 판매·입고 모두 실사일까지<span class="en2">Based on the ${cntEn(mon, rep.cnt)} · sales & purchases through the count day</span></div>`) +
-    `<div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>사용해야 할 무게<span class="en2">Ideal LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제 사용<span class="en2">Actual LB</span></th><th>과부족(LB)<span class="en2">Over/Short LB</span></th><th>차이금액<span class="en2">Var. $</span></th>`}</tr></thead><tbody>
-    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${esc(c.name)} ›</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
+    `<div class="tbl-wrap fitw"><table class="dtable fit"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>Ideal<span class="en2">LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제<span class="en2">Actual</span></th><th>과부족(LB)<span class="en2">Over/Short</span></th><th>차이금액<span class="en2">$</span></th>`}</tr></thead><tbody>
+    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${cutName(c.name)}</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
     <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.ideal)}</td>${noClose ? `<td></td><td>${lbFmt(T.recv)}</td>` : `<td>${lbFmt(T.act)}</td><td>${sgn(T.diff, x => fmt(x, 1))}</td><td>${sgn(T.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr></tfoot></table></div>`;
   const c = C[sel];
   if (c) {
     const tq = c.menus.reduce((a, m) => a + m[2], 0);
     html += `<div class="sec">${esc(c.name)} · 산출 근거<span class="en2">Basis</span></div>
-      <div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">POS 메뉴 (레시피)<span class="en2">POS item (recipe)</span></th><th>판매수량<span class="en2">Qty</span></th><th>1인분 원육 g<span class="en2">g/serving</span></th><th>총 무게 LB<span class="en2">Total LB</span></th></tr></thead><tbody>
+      <div class="tbl-wrap fitw"><table class="dtable fit"><thead><tr><th class="l">POS 메뉴 (레시피)<span class="en2">POS item</span></th><th>판매<span class="en2">Qty</span></th><th>1인분 g<span class="en2">g/srv</span></th><th>총 LB<span class="en2">Total</span></th></tr></thead><tbody>
       ${c.menus.map(m => `<tr><td class="l">${esc(m[0])}<br><span class="mut" style="font-size:11px">${esc(m[1])}</span></td><td>${qtyFmt(m[2])}</td><td>${fmt(m[3], 1)}</td><td>${lbFmt(m[2] * m[3] / 453.6)}</td></tr>`).join("")
         || `<tr><td colspan="4" class="l" style="text-align:center;padding:18px">이 달 판매 메뉴 중 사용 메뉴 없음 · No menu used this cut</td></tr>`}</tbody>
       <tfoot>
@@ -572,10 +581,10 @@ function erpCmpView(v, kind, mon) {
     const has = st => M[st].some(c => c.act != null);
     const tot = (st, f) => M[st].reduce((a, c) => a + (c[f] || 0), 0);
     v.innerHTML = `${head}
-      <div class="tbl-wrap"><table class="dtable cmp"><thead>
-        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">과부족(LB)<span class="en2">Over/Short LB</span></th><th colspan="${sts.length}">차이금액<span class="en2">Var. $</span></th></tr>
+      <div class="tbl-wrap fitw"><table class="dtable cmp fit"><thead>
+        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">과부족(LB)<span class="en2">Over/Short</span></th><th colspan="${sts.length}">차이금액<span class="en2">$</span></th></tr>
         <tr>${[0, 1].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
-        ${names.map((n, i) => `<tr><td class="l">${esc(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
+        ${names.map((n, i) => `<tr><td class="l">${cutName(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
           || `<tr><td colspan="${1 + sts.length * 2}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
         <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
       ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 재고 자료가 없어 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
