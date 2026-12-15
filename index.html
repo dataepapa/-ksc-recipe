@@ -419,7 +419,7 @@ function route() {
   if (p[0] === "t" && CATS[p[1]]) { logEvent("표", CATS[p[1]].title); return tableView(v, p[1]); }
   if (p[0] === "recipe") return recipeHome(v);
   if (p[0] === "erp") {
-    if (p[1] === "cmp" && ERP()) { logEvent("ERP", (p[2] === "cost" ? "원가 비교" : "Pmix 비교") + (p[3] ? " " + p[3] : "")); return erpCmpView(v, p[2], p[3]); }
+    if (p[1] === "cmp" && ERP()) { logEvent("ERP", (p[2] === "cost" ? "원가 비교" : p[2] === "meat" ? "육류 비교" : "Pmix 비교") + (p[3] ? " " + p[3] : "")); return erpCmpView(v, p[2], p[3]); }
     if (p[1] && ERP()?.stores?.[p[1]]) { logEvent("ERP", p[1] + (p[2] ? " " + p[2] : "")); return erpStoreView(v, p[1], p[2], p[3], p[4]); }
     return erpHome(v);
   }
@@ -489,6 +489,8 @@ function erpHome(v) {
         <div class="e">Irvine · Brea 메뉴별 판매수량·매출<span class="en2">Qty · sales by menu</span></div></div><div class="n">메뉴 비교 · Compare Menus ›</div></button>
       <button class="bigbtn alt" onclick="location.hash='#/erp/cmp/cost'"><div><div class="t">원가 비교<span class="en2">Cost Comparison</span></div>
         <div class="e">기초재고 · 입고 · 기말재고 · 재고반영 원가율<span class="en2">Opening inv. · Purchases · Closing inv. · Actual cost %</span></div></div><div class="n">원가 비교 · Compare Costs ›</div></button>
+      <button class="bigbtn alt" onclick="location.hash='#/erp/cmp/meat'"><div><div class="t">육류 과부족 비교<span class="en2">Meat Variance Comparison</span></div>
+        <div class="e">부위별 사용해야 할 무게 vs 실제 사용량 (LB)<span class="en2">Ideal vs actual usage by cut (LB)</span></div></div><div class="n">육류 비교 · Compare Meat ›</div></button>
     </div>
     <div class="note">· Net Sales·P-Mix = 글로벌 매출 대시보드 (POS) 자동 수신<br>
       · 이론원가 = P-Mix(Food) 판매수량 × 메뉴 단위원가 — 단위원가·POS↔레시피 연결은 ERP 스프레드시트 '5-2 POS매핑' 기준<br>
@@ -497,22 +499,80 @@ function erpHome(v) {
       · Theoretical cost = P-Mix (Food) qty × menu unit cost — unit cost & POS↔recipe mapping from ERP spreadsheet '5-2 POS Mapping'<br>
       · Theoretical cost % = theoretical cost ÷ Net Sales<br>· Purchases & inventory: each store's Cost Calculation sheet on Google Drive (daily) → actual food cost %</span></div>`;
 }
-// 매장 비교 (Pmix 비교 / 원가 비교)
+/* ---------- 육류 과부족 (19-ksc-erp/meat_usage.py) ---------- */
+// cut: [표시명, ideal LB, 기초, 입고, 기말|null, 단가, [[메뉴, 레시피, 수량, g]]]
+function meatCalc(c) {
+  const act = c[2] == null || c[4] == null ? null : c[2] + (c[3] || 0) - c[4];
+  const diff = act == null ? null : act - c[1];
+  return { name: c[0], ideal: c[1], open: c[2], recv: c[3], close: c[4], price: c[5], menus: c[6], act, diff,
+    dr: diff == null || !c[1] ? null : diff / c[1], usd: diff == null ? null : diff * (c[5] || 0) };
+}
+const lbFmt = v => v == null ? "-" : fmt(v, 1);
+const sgn = (v, f) => v == null ? "-" : `<b style="color:${v > 0 ? "var(--red)" : "var(--blueDark)"}">${v > 0 ? "+" : ""}${f(v)}</b>`;
+function meatNote(rep) {
+  return `<div class="note">사용해야 할 무게(Ideal) = 판매수량 × 1인분 원육(레시피 수량 ÷ 수율) ÷ 453.6g · 실제 사용(Actual) = 기초 + 입고 − 기말 (드라이브 Meat Receiving Sheet) · 차이 = 실제 − Ideal (<b style="color:var(--red)">+ 더 씀</b> / <b style="color:var(--blueDark)">− 덜 씀</b>), 차이금액 = 차이 × 평균 입고단가<br>
+    레시피 ${esc(fmtMonth(rep.ver))} · ${esc(rep.rules || "")}
+    <span class="en2">Ideal = qty sold × raw meat per serving (recipe qty ÷ yield) ÷ 453.6 g · Actual = opening + purchases − closing (Drive Meat Receiving Sheet) · Variance = actual − ideal (+ over / − under), $ = variance × avg purchase price · Recipe ${esc(fmtMonth(rep.ver))}</span></div>`;
+}
+function meatTab(s, st, mon, sel) {
+  const rep = (s.meat || {})[mon];
+  if (!rep) return `<div class="empty">육류 자료 없음<span class="en2">No meat data</span></div>`;
+  const C = rep.cuts.map(meatCalc), noClose = C.every(c => c.act == null);
+  const T = C.reduce((a, c) => ({ ideal: a.ideal + c.ideal, act: a.act + (c.act || 0), diff: a.diff + (c.diff || 0), usd: a.usd + (c.usd || 0), recv: a.recv + (c.recv || 0) }), { ideal: 0, act: 0, diff: 0, usd: 0, recv: 0 });
+  let html = (noClose ? `<div class="note"><b>${monLabel(mon)}은 기말재고(월말 실사)가 아직 없어</b> 실제 사용량·차이는 월말 재고 입력 후 나옵니다. 지금은 사용해야 할 무게와 입고량만 봅니다.<span class="en2">No month-end inventory yet for ${monEn(mon)} — actual usage and variance appear after the month-end count. Showing ideal usage and purchases so far.</span></div>` : "") +
+    `<div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>사용해야 할 무게<span class="en2">Ideal LB</span></th>${noClose ? `<th>기초<span class="en2">Open LB</span></th><th>입고<span class="en2">Purch. LB</span></th>` : `<th>실제 사용<span class="en2">Actual LB</span></th><th>차이<span class="en2">Var. LB</span></th><th>차이율<span class="en2">Var. %</span></th><th>차이금액<span class="en2">Var. $</span></th>`}</tr></thead><tbody>
+    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/meat/${i === sel ? "" : i}')"><td class="l">${esc(c.name)} ›</td><td>${lbFmt(c.ideal)}</td>${noClose ? `<td>${lbFmt(c.open)}</td><td>${lbFmt(c.recv)}</td>` : `<td>${lbFmt(c.act)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td><td>${c.dr == null ? "-" : pct(c.dr)}</td><td>${sgn(c.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr>`).join("")}</tbody>
+    <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.ideal)}</td>${noClose ? `<td></td><td>${lbFmt(T.recv)}</td>` : `<td>${lbFmt(T.act)}</td><td>${sgn(T.diff, x => fmt(x, 1))}</td><td>${pct(ratio(T.diff, T.ideal))}</td><td>${sgn(T.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`}</tr></tfoot></table></div>`;
+  const c = C[sel];
+  if (c) {
+    const tq = c.menus.reduce((a, m) => a + m[2], 0);
+    html += `<div class="sec">${esc(c.name)} · 산출 근거<span class="en2">Basis</span></div>
+      <div class="tbl-wrap"><table class="dtable"><thead><tr><th class="l">POS 메뉴 (레시피)<span class="en2">POS item (recipe)</span></th><th>판매수량<span class="en2">Qty</span></th><th>1인분 원육 g<span class="en2">g/serving</span></th><th>총 무게 LB<span class="en2">Total LB</span></th></tr></thead><tbody>
+      ${c.menus.map(m => `<tr><td class="l">${esc(m[0])}<br><span class="mut" style="font-size:11px">${esc(m[1])}</span></td><td>${qtyFmt(m[2])}</td><td>${fmt(m[3], 1)}</td><td>${lbFmt(m[2] * m[3] / 453.6)}</td></tr>`).join("")
+        || `<tr><td colspan="4" class="l" style="text-align:center;padding:18px">이 달 판매 메뉴 중 사용 메뉴 없음 · No menu used this cut</td></tr>`}</tbody>
+      <tfoot>
+        <tr><td class="l">① 사용해야 할 무게<span class="en2">Ideal</span></td><td>${qtyFmt(tq)}</td><td></td><td>${lbFmt(c.ideal)}</td></tr>
+        <tr><td class="l">② 실제 사용 = 기초 ${lbFmt(c.open)} + 입고 ${lbFmt(c.recv)} − 기말 ${c.close == null ? "미입력" : lbFmt(c.close)}<span class="en2">Actual = open + purchases − closing</span></td><td></td><td></td><td>${lbFmt(c.act)}</td></tr>
+        <tr><td class="l">③ 차이 (② − ①)<span class="en2">Variance</span></td><td></td><td>${c.dr == null ? "" : pct(c.dr)}</td><td>${sgn(c.diff, x => fmt(x, 1))}</td></tr>
+      </tfoot></table></div>`;
+  }
+  return html + meatNote(rep);
+}
+
+// 매장 비교 (Pmix 비교 / 원가 비교 / 육류 비교)
 function erpCmpView(v, kind, mon) {
   const e = ERP(), sts = Object.keys(e.stores);
-  kind = kind === "cost" ? "cost" : "pmix";
+  kind = ["cost", "meat"].includes(kind) ? kind : "pmix";
   const mons = [...new Set(sts.flatMap(st => e.stores[st].months))].sort();
   mon = mons.includes(mon) ? mon : mons[mons.length - 1];
-  setBar(`${kind === "cost" ? "원가 비교" : "Pmix 비교"} <span class="sub">${kind === "cost" ? "Cost Comparison" : "P-Mix Comparison"} · ${monEn(mon)}</span>`, true);
+  const KT = { pmix: ["Pmix 비교", "P-Mix Comparison"], cost: ["원가 비교", "Cost Comparison"], meat: ["육류 비교", "Meat Comparison"] };
+  setBar(`${KT[kind][0]} <span class="sub">${KT[kind][1]} · ${monEn(mon)}</span>`, true);
   const D = {};
   sts.forEach(st => {
     const s = e.stores[st], ds = s.days.filter(x => x.d.startsWith(mon));
     D[st] = { s, ds, net: ds.reduce((a, x) => a + (x.net || 0), 0), theo: ds.reduce((a, x) => a + x.theo, 0),
       food: ds.reduce((a, x) => a + x.food, 0), last: ds.length ? ds[ds.length - 1].d.slice(5) : "-" };
   });
-  const head = `<div class="storehead">${[["pmix", "Pmix 비교" + "<span class=\"en2\">P-Mix Comparison</span>"], ["cost", "원가 비교" + "<span class=\"en2\">Cost Comparison</span>"]].map(([k, t]) => `<button class="chip${k === kind ? " on" : ""}" onclick="location.replace('#/erp/cmp/${k}/${mon}')">${t}</button>`).join("")}</div>
+  const head = `<div class="storehead">${Object.entries(KT).map(([k, [a, b]]) => [k, `${a}<span class="en2">${b}</span>`]).map(([k, t]) => `<button class="chip${k === kind ? " on" : ""}" onclick="location.replace('#/erp/cmp/${k}/${mon}')">${t}</button>`).join("")}</div>
     <div class="chips">${mons.slice().reverse().map(m => `<button class="chip${m === mon ? " on" : ""}" onclick="location.replace('#/erp/cmp/${kind}/${m}')">${monChip(m)}</button>`).join("")}</div>`;
   const th = `<th class="l">항목<span class="en2">Item</span></th>${sts.map(st => `<th>${st}</th>`).join("")}`;
+  if (kind === "meat") {
+    const M = Object.fromEntries(sts.map(st => [st, ((D[st].s.meat || {})[mon]?.cuts || []).map(meatCalc)]));
+    const names = M[sts[0]]?.length ? M[sts[0]].map(c => c.name) : [];
+    const has = st => M[st].some(c => c.act != null);
+    const tot = (st, f) => M[st].reduce((a, c) => a + (c[f] || 0), 0);
+    v.innerHTML = `${head}
+      <div class="tbl-wrap"><table class="dtable cmp"><thead>
+        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">차이 LB<span class="en2">Var. LB</span></th><th colspan="${sts.length}">차이율<span class="en2">Var. %</span></th><th colspan="${sts.length}">차이금액<span class="en2">Var. $</span></th></tr>
+        <tr>${[0, 1, 2].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
+        ${names.map((n, i) => `<tr><td class="l">${esc(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${M[st][i]?.dr == null ? "-" : pct(M[st][i].dr)}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
+          || `<tr><td colspan="${1 + sts.length * 3}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
+        <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? pct(ratio(tot(st, "diff"), tot(st, "ideal"))) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
+      ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 기말재고(월말 실사)가 아직 없어 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
+      <div class="note">부위를 자세히 보려면 매장 화면 → '육류 과부족' 탭에서 부위를 누르세요.<span class="en2">For the basis of each cut, open a store → 'Meat Variance' tab and tap a cut.</span></div>
+      ${(D[sts[0]].s.meat || {})[mon] ? meatNote(D[sts[0]].s.meat[mon]) : ""}`;
+    return;
+  }
   if (kind === "cost") {
     const val = st => {
       const a = (D[st].s.actual || {})[mon] || null, net = D[st].net;
@@ -657,7 +717,7 @@ function erpStoreView(v, st, mon, tab, arg) {
     document.getElementById("nd").onclick = () => go(i + 1);
     return;
   }
-  tab = ["daily", "pmix", "map"].includes(tab) ? tab : "daily";
+  tab = ["daily", "pmix", "meat", "map"].includes(tab) ? tab : "daily";
   setBar(`${st} <span class="sub">${monLabel(mon)} · ${monEn(mon)}</span>`, true);
   const ds = s.days.filter(x => x.d.startsWith(mon));
   const net = ds.reduce((a, x) => a + (x.net || 0), 0), food = ds.reduce((a, x) => a + x.food, 0), theo = ds.reduce((a, x) => a + x.theo, 0);
@@ -673,6 +733,8 @@ function erpStoreView(v, st, mon, tab, arg) {
         <td class="ga">${x.net == null ? "-" : usd(x.net, 0)}</td><td class="ga">${usd(x.theo, 0)}</td><td class="ga r">${pct(ratio(x.theo, x.net))}</td><td class="gb s">${x.rcv ? usd(x.rcv, 0) : "-"}</td><td class="gb r">${x.rcv ? pct(ratio(x.rcv, x.net)) : "-"}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td style="text-align:left">합계 Total</td><td class="ga">${usd(net, 0)}</td><td class="ga">${usd(theo, 0)}</td><td class="ga r">${pct(ratio(theo, net))}</td><td class="gb s">${usd(rcvSum, 0)}</td><td class="gb r">${pct(ratio(rcvSum, net))}</td></tr></tfoot></table></div>
       <div class="note"><b style="color:var(--blueDark)">파랑</b> = 판매 기준 이론원가 · <b style="color:#B35500">주황</b> = 입고 기준 당일원가 (입고금액 ÷ Net Sales). 행을 누르면 그날의 메뉴별 P-Mix·이론원가를 봅니다. 입고 = 드라이브 Cost Calculation 일별 입고금액.<span class="en2">Blue = theoretical cost from sales · Orange = daily cost from purchases (purchases ÷ Net Sales). Tap a row to see that day's P-Mix and theoretical cost by menu. Purchases = daily receiving amount from the Drive Cost Calculation sheet.</span></div>`;
+  } else if (tab === "meat") {
+    body = meatTab(s, st, mon, arg === undefined || arg === "" ? -1 : +arg);
   } else if (tab === "pmix") {
     body = `<div class="note">${monLabel(mon)} 누계 · Menu Group별 (이론원가 큰 순) · Net 대비 = 이론원가 ÷ 기간 Net Sales<span class="en2">${monEn(mon)} month-to-date · by Menu Group (highest theoretical cost first) · % of Net = theoretical cost ÷ period Net Sales</span></div>${pmixTable(s, agg, net)}`;
   } else {
@@ -685,7 +747,7 @@ function erpStoreView(v, st, mon, tab, arg) {
     <div class="chips">${s.months.slice().reverse().map(m => `<button class="chip${m === mon ? " on" : ""}" onclick="location.replace('#/erp/${st}/${m}/${tab}')">${monChip(m)}</button>`).join("")}</div>
     ${erpKpis(net, food, theo, open, monLabel(mon).slice(6) + " 누계 · " + monEn(mon) + " MTD")}
     ${actualBlock(s, mon, net, theo)}
-    <div class="tabs">${[["daily", "일별<span class=\"en2\">Daily</span>"], ["pmix", "메뉴 P-Mix<span class=\"en2\">Menu P-Mix</span>"], ["map", `매핑필요 ${unm.length}<span class="en2">Unmapped</span>`]].map(([k, t]) => `<button class="tab${k === tab ? " on" : ""}" onclick="location.replace('#/erp/${st}/${mon}/${k}')">${t}</button>`).join("")}</div>
+    <div class="tabs">${[["daily", "일별<span class=\"en2\">Daily</span>"], ["pmix", "메뉴 P-Mix<span class=\"en2\">Menu P-Mix</span>"], ["meat", "육류 과부족<span class=\"en2\">Meat Variance</span>"], ["map", `매핑필요 ${unm.length}<span class="en2">Unmapped</span>`]].map(([k, t]) => `<button class="tab${k === tab ? " on" : ""}" onclick="location.replace('#/erp/${st}/${mon}/${k}')">${t}</button>`).join("")}</div>
     ${body}
     <div class="foot">매출 기준 ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · 마지막 영업일 ${esc(s.lastDate)}<span class="en2">Sales as of ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · Last business day ${esc(s.lastDate)}</span></div>`;
 }
