@@ -573,11 +573,11 @@ function erpCmpView(v, kind, mon) {
     const tot = (st, f) => M[st].reduce((a, c) => a + (c[f] || 0), 0);
     v.innerHTML = `${head}
       <div class="tbl-wrap"><table class="dtable cmp"><thead>
-        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">차이 LB<span class="en2">Var. LB</span></th><th colspan="${sts.length}">차이율<span class="en2">Var. %</span></th><th colspan="${sts.length}">차이금액<span class="en2">Var. $</span></th></tr>
-        <tr>${[0, 1, 2].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
-        ${names.map((n, i) => `<tr><td class="l">${esc(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${M[st][i]?.dr == null ? "-" : pct(M[st][i].dr)}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
-          || `<tr><td colspan="${1 + sts.length * 3}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
-        <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? pct(ratio(tot(st, "diff"), tot(st, "ideal"))) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
+        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">과부족(LB)<span class="en2">Over/Short LB</span></th><th colspan="${sts.length}">차이금액<span class="en2">Var. $</span></th></tr>
+        <tr>${[0, 1].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
+        ${names.map((n, i) => `<tr><td class="l">${esc(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
+          || `<tr><td colspan="${1 + sts.length * 2}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
+        <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
       ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 재고 자료가 없어 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
       <div class="note">부위를 자세히 보려면 매장 화면 → '육류 과부족' 탭에서 부위를 누르세요.<span class="en2">For the basis of each cut, open a store → 'Meat Variance' tab and tap a cut.</span></div>
       ${(D[sts[0]].s.meat || {})[mon] ? meatNote(D[sts[0]].s.meat[mon]) : ""}`;
