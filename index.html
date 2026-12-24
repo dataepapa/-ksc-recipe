@@ -184,6 +184,7 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .note{font-size:12px;color:var(--muted);margin:8px 0;line-height:1.6}
 .storehead{display:flex;gap:8px;margin-bottom:10px}
 .storehead .chip{font-size:14px;padding:8px 16px;font-weight:700}
+.storehead.c4{gap:5px}.storehead.c4 .chip{flex:1 1 0;min-width:0;padding:8px 3px;font-size:13px;white-space:normal;text-align:center}
 /* ---------- 영문 병기 (한국어 아래) ---------- */
 .en2{display:block;font-size:.8em;opacity:.75;font-weight:400;letter-spacing:0;line-height:1.25;white-space:normal}
 .bigbtn .t .en2{font-size:14px;letter-spacing:.5px;margin-top:2px}
@@ -426,7 +427,7 @@ function route() {
   if (p[0] === "t" && CATS[p[1]]) { logEvent("표", CATS[p[1]].title); return tableView(v, p[1]); }
   if (p[0] === "recipe") return recipeHome(v);
   if (p[0] === "erp") {
-    if (p[1] === "cmp" && ERP()) { logEvent("ERP", (p[2] === "cost" ? "원가 비교" : p[2] === "meat" ? "육류 비교" : "Pmix 비교") + (p[3] ? " " + p[3] : "")); return erpCmpView(v, p[2], p[3]); }
+    if (p[1] === "cmp" && ERP()) { logEvent("ERP", (p[2] === "cost" ? "원가 비교" : p[2] === "meat" ? "육류 비교" : p[2] === "yield" ? "육류 수율" : "Pmix 비교") + (p[3] ? " " + p[3] : "")); return erpCmpView(v, p[2], p[3]); }
     if (p[1] && ERP()?.stores?.[p[1]]) { logEvent("ERP", p[1] + (p[2] ? " " + p[2] : "")); return erpStoreView(v, p[1], p[2], p[3], p[4]); }
     return erpHome(v);
   }
@@ -498,6 +499,8 @@ function erpHome(v) {
         <div class="e">기초재고 · 입고 · 기말재고 · 재고반영 원가율<span class="en2">Opening inv. · Purchases · Closing inv. · Actual cost %</span></div></div><div class="n">원가 비교 · Compare Costs ›</div></button>
       <button class="bigbtn alt" onclick="location.hash='#/erp/cmp/meat'"><div><div class="t">육류 과부족 비교<span class="en2">Meat Variance Comparison</span></div>
         <div class="e">부위별 사용해야 할 무게 vs 실제 사용량 (LB)<span class="en2">Ideal vs actual usage by cut (LB)</span></div></div><div class="n">육류 비교 · Compare Meat ›</div></button>
+      <button class="bigbtn alt" onclick="location.hash='#/erp/cmp/yield'"><div><div class="t">육류 수율<span class="en2">Meat Yield</span></div>
+        <div class="e">부위별 실제수율 vs 레시피 기준수율 · 손실금액<span class="en2">Actual vs standard yield by cut · loss $</span></div></div><div class="n">수율 비교 · Compare Yield ›</div></button>
     </div>
     <div class="note">· Net Sales·P-Mix = 글로벌 매출 대시보드 (POS) 자동 수신<br>
       · 이론원가 = P-Mix(Food) 판매수량 × 메뉴 단위원가 — 단위원가·POS↔레시피 연결은 ERP 스프레드시트 '5-2 POS매핑' 기준<br>
@@ -558,13 +561,62 @@ function meatTab(s, st, mon, sel) {
   return html + meatNote(rep);
 }
 
-// 매장 비교 (Pmix 비교 / 원가 비교 / 육류 비교)
+/* ---------- 육류 수율: 실제수율 = 제공량(손질 후) ÷ 실사용, 기준수율 = 레시피 수율 (제공량 ÷ Ideal) ---------- */
+// cut[7] = 제공량 LB, 메뉴 줄 [4] = 1인분 제공량 g
+function yieldCalc(c) {
+  const m = meatCalc(c), net = c[7];
+  const std = net && m.ideal ? net / m.ideal : null, y = net && m.act > 0 ? net / m.act : null;
+  const r = y == null || !std ? null : y / std;   // 기준 대비
+  // 기준의 50% 미만·120% 초과, 실사용 0 이하 = 재고·입고 입력이나 레시피 확인 대상
+  const st = m.act == null || !net ? null : r == null || r < 0.5 || r > 1.2 || y > 1.0001 ? "chk" : r >= 0.95 ? "ok" : "low";
+  return { ...m, net, std, y, st };
+}
+const YST = { ok: ["양호", "OK", "var(--blueDark)"], low: ["낮음", "Low", "var(--red)"], chk: ["확인", "Check", "#B35500"] };
+const yCell = c => c.st == null ? "-" : `<b style="color:${YST[c.st][2]}">${c.y == null ? "-" : pct(c.y)}</b><span class="cutE" style="color:${YST[c.st][2]}">${YST[c.st][0]} ${YST[c.st][1]}</span>`;
+const usdSgn = v => sgn(v, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0));
+function yieldTot(C) {
+  const T = C.filter(c => c.act != null).reduce((a, c) => ({ net: a.net + (c.net || 0), ideal: a.ideal + c.ideal, act: a.act + c.act, usd: a.usd + (c.usd || 0) }), { net: 0, ideal: 0, act: 0, usd: 0 });
+  return { ...T, y: T.act > 0 ? T.net / T.act : null, std: T.ideal ? T.net / T.ideal : null };
+}
+function yieldNote(rep) {
+  return `<div class="note">제공량 = 판매수량 × 1인분 레시피 중량(손질 후) · 실사용 = 기초 + 입고 − 기말 · <b>실제수율 = 제공량 ÷ 실사용</b> · 기준수율 = 레시피 수율표 (판매 메뉴 가중평균) · 손실금액 = 기준수율보다 더 쓴 원육 × 평균 입고단가 (<b style="color:var(--red)">+ 손실</b> / <b style="color:var(--blueDark)">− 절감</b>)<br>
+    <b style="color:var(--blueDark)">양호</b> = 기준의 95% 이상 · <b style="color:var(--red)">낮음</b> = 기준의 95% 미만 · <b style="color:#B35500">확인</b> = 기준의 50% 미만이거나 120% 초과, 또는 100% 초과 → 재고 실사·입고 부위·레시피 중량 확인<br>
+    레시피 ${esc(fmtMonth(rep.ver))} · ${esc(rep.rules || "")}
+    <span class="en2">Served = qty sold × recipe weight per serving (trimmed) · Used = opening + purchases − closing · Actual yield = served ÷ used · Standard = recipe yield table (sales-weighted) · Loss $ = raw meat used beyond standard × avg purchase price (+ loss / − saving) · OK ≥ 95% of standard · Low < 95% · Check = below 50% or above 120% of standard, or over 100%: verify counts, receiving cut and recipe weights</span></div>`;
+}
+function yieldTab(s, st, mon, sel) {
+  const rep = (s.meat || {})[mon];
+  if (!rep) return `<div class="empty">육류 자료 없음<span class="en2">No meat data</span></div>`;
+  const C = rep.cuts.map(yieldCalc), T = yieldTot(C);
+  if (C.every(c => c.act == null)) return `<div class="empty">${monLabel(mon)} 재고 자료가 없어 수율을 계산할 수 없습니다.<span class="en2">No inventory data for ${monEn(mon)}, so no yield.</span></div>`;
+  let html = (rep.cnt == null ? `<div class="note"><b>15일 실사 전 → 기말재고 = 전월 재고로 계산</b> · 실사 후 정확해집니다<span class="en2">Before the 15th count: closing = last month's inventory; more accurate after the count</span></div>`
+    : `<div class="note"><b>${cntLabel(mon, rep.cnt)}</b> · 판매·입고 모두 실사일까지<span class="en2">Based on the ${cntEn(mon, rep.cnt)} · sales & purchases through the count day</span></div>`) +
+    `<div class="tbl-wrap fitw"><table class="dtable fit"><thead><tr><th class="l">육류 부위<span class="en2">Cut</span></th><th>제공량<span class="en2">Served LB</span></th><th>실사용<span class="en2">Used LB</span></th><th>실제수율<span class="en2">Actual</span></th><th>기준수율<span class="en2">Std.</span></th><th>손실금액<span class="en2">Loss $</span></th></tr></thead><tbody>
+    ${C.map((c, i) => `<tr class="go${i === sel ? " grp" : ""}" onclick="location.replace('#/erp/${st}/${mon}/yield/${i === sel ? "" : i}')"><td class="l">${cutName(c.name)}</td><td>${lbFmt(c.net)}</td><td>${lbFmt(c.act)}</td><td>${yCell(c)}</td><td>${c.std == null ? "-" : pct(c.std)}</td><td>${usdSgn(c.usd)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td class="l">합계 Total</td><td>${lbFmt(T.net)}</td><td>${lbFmt(T.act)}</td><td>${T.y == null ? "-" : pct(T.y)}</td><td>${T.std == null ? "-" : pct(T.std)}</td><td>${usdSgn(T.usd)}</td></tr></tfoot></table></div>`;
+  const c = C[sel];
+  if (c) {
+    html += `<div class="sec">${esc(c.name)} · 산출 근거<span class="en2">Basis</span></div>
+      <div class="tbl-wrap fitw"><table class="dtable fit"><thead><tr><th class="l">POS 메뉴 (레시피)<span class="en2">POS item</span></th><th>판매<span class="en2">Qty</span></th><th>1인분 g<span class="en2">Served g</span></th><th>총 LB<span class="en2">Total</span></th></tr></thead><tbody>
+      ${c.menus.map(m => `<tr><td class="l">${esc(m[0])}<br><span class="mut" style="font-size:11px">${esc(m[1])}</span></td><td>${qtyFmt(m[2])}</td><td>${fmt(m[4], 1)}</td><td>${lbFmt(m[2] * m[4] / 453.6)}</td></tr>`).join("")
+        || `<tr><td colspan="4" class="l" style="text-align:center;padding:18px">이 달 판매 메뉴 중 사용 메뉴 없음 · No menu used this cut</td></tr>`}</tbody>
+      <tfoot>
+        <tr><td class="l">① 제공량<span class="en2">Served</span></td><td></td><td></td><td>${lbFmt(c.net)}</td></tr>
+        <tr><td class="l">② 실사용 = 기초 ${lbFmt(c.open)} + 입고 ${lbFmt(c.recv)} − 기말 ${c.close == null ? "미입력" : lbFmt(c.close)}${rep.cnt == null ? " (전월 재고)" : ""}<span class="en2">Used = open + purchases − closing</span></td><td></td><td></td><td>${lbFmt(c.act)}</td></tr>
+        <tr><td class="l">③ 실제수율 (① ÷ ②) · 기준 ${c.std == null ? "-" : pct(c.std)}<span class="en2">Actual yield vs standard</span></td><td></td><td></td><td>${c.y == null ? "-" : pct(c.y)}</td></tr>
+        <tr><td class="l">④ 기준보다 더 쓴 양 (② − ① ÷ 기준수율)<span class="en2">Used beyond standard</span></td><td></td><td></td><td>${sgn(c.diff, x => fmt(x, 1))}</td></tr>
+      </tfoot></table></div>`;
+  }
+  return html + yieldNote(rep);
+}
+
+// 매장 비교 (Pmix 비교 / 원가 비교 / 육류 비교 / 육류 수율)
 function erpCmpView(v, kind, mon) {
   const e = ERP(), sts = Object.keys(e.stores);
-  kind = ["cost", "meat"].includes(kind) ? kind : "pmix";
+  kind = ["cost", "meat", "yield"].includes(kind) ? kind : "pmix";
   const mons = [...new Set(sts.flatMap(st => e.stores[st].months))].sort();
   mon = mons.includes(mon) ? mon : mons[mons.length - 1];
-  const KT = { pmix: ["Pmix 비교", "P-Mix Comparison"], cost: ["원가 비교", "Cost Comparison"], meat: ["육류 비교", "Meat Comparison"] };
+  const KT = { pmix: ["Pmix 비교", "P-Mix Comparison"], cost: ["원가 비교", "Cost Comparison"], meat: ["육류 비교", "Meat Comparison"], yield: ["육류 수율", "Meat Yield"] };
   setBar(`${KT[kind][0]} <span class="sub">${KT[kind][1]} · ${monEn(mon)}</span>`, true);
   const D = {};
   sts.forEach(st => {
@@ -572,9 +624,25 @@ function erpCmpView(v, kind, mon) {
     D[st] = { s, ds, net: ds.reduce((a, x) => a + (x.net || 0), 0), theo: ds.reduce((a, x) => a + x.theo, 0),
       food: ds.reduce((a, x) => a + x.food, 0), last: ds.length ? ds[ds.length - 1].d.slice(5) : "-" };
   });
-  const head = `<div class="storehead">${Object.entries(KT).map(([k, [a, b]]) => [k, `${a}<span class="en2">${b}</span>`]).map(([k, t]) => `<button class="chip${k === kind ? " on" : ""}" onclick="location.replace('#/erp/cmp/${k}/${mon}')">${t}</button>`).join("")}</div>
+  const head = `<div class="storehead c4">${Object.entries(KT).map(([k, [a, b]]) => [k, `${a}<span class="en2">${b}</span>`]).map(([k, t]) => `<button class="chip${k === kind ? " on" : ""}" onclick="location.replace('#/erp/cmp/${k}/${mon}')">${t}</button>`).join("")}</div>
     <div class="chips">${mons.slice().reverse().map(m => `<button class="chip${m === mon ? " on" : ""}" onclick="location.replace('#/erp/cmp/${kind}/${m}')">${monChip(m)}</button>`).join("")}</div>`;
   const th = `<th class="l">항목<span class="en2">Item</span></th>${sts.map(st => `<th>${st}</th>`).join("")}`;
+  if (kind === "yield") {
+    const M = Object.fromEntries(sts.map(st => [st, ((D[st].s.meat || {})[mon]?.cuts || []).map(yieldCalc)]));
+    const names = (M[sts[0]] || []).map(c => c.name), T = Object.fromEntries(sts.map(st => [st, yieldTot(M[st])]));
+    const has = st => M[st].some(c => c.act != null);
+    v.innerHTML = `${head}
+      <div class="tbl-wrap fitw"><table class="dtable cmp fit"><thead>
+        <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th rowspan="2">기준<span class="en2">Std.</span></th><th colspan="${sts.length}">실제수율<span class="en2">Actual Yield</span></th><th colspan="${sts.length}">손실금액<span class="en2">Loss $</span></th></tr>
+        <tr>${[0, 1].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
+        ${names.map((n, i) => { const std = sts.map(st => M[st][i]?.std).find(x => x != null); return `<tr><td class="l">${cutName(n)}</td><td>${std == null ? "-" : pct(std)}</td>${sts.map(st => `<td>${M[st][i] ? yCell(M[st][i]) : "-"}</td>`).join("")}${sts.map(st => `<td>${usdSgn(M[st][i]?.usd)}</td>`).join("")}</tr>`; }).join("")
+          || `<tr><td colspan="${2 + sts.length * 2}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
+        <tfoot><tr><td class="l">합계 Total</td><td></td>${sts.map(st => `<td>${T[st].y == null ? "-" : pct(T[st].y)}</td>`).join("")}${sts.map(st => `<td>${has(st) ? usdSgn(T[st].usd) : "-"}</td>`).join("")}</tr></tfoot></table></div>
+      ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 재고 자료가 없어 수율이 나오지 않습니다.<span class="en2">No inventory data, so no yield.</span></div>` : ""}
+      <div class="note">산출 근거는 매장 화면 → '육류 수율' 탭에서 부위를 누르세요.<span class="en2">For the basis, open a store → 'Meat Yield' tab and tap a cut.</span></div>
+      ${(D[sts[0]].s.meat || {})[mon] ? yieldNote(D[sts[0]].s.meat[mon]) : ""}`;
+    return;
+  }
   if (kind === "meat") {
     const M = Object.fromEntries(sts.map(st => [st, ((D[st].s.meat || {})[mon]?.cuts || []).map(meatCalc)]));
     const names = M[sts[0]]?.length ? M[sts[0]].map(c => c.name) : [];
@@ -739,7 +807,7 @@ function erpStoreView(v, st, mon, tab, arg) {
     document.getElementById("nd").onclick = () => go(i + 1);
     return;
   }
-  tab = ["daily", "pmix", "meat", "map"].includes(tab) ? tab : "daily";
+  tab = ["daily", "pmix", "meat", "yield", "map"].includes(tab) ? tab : "daily";
   setBar(`${st} <span class="sub">${monLabel(mon)} · ${monEn(mon)}</span>`, true);
   const ds = s.days.filter(x => x.d.startsWith(mon));
   const net = ds.reduce((a, x) => a + (x.net || 0), 0), food = ds.reduce((a, x) => a + x.food, 0), theo = ds.reduce((a, x) => a + x.theo, 0);
@@ -757,6 +825,8 @@ function erpStoreView(v, st, mon, tab, arg) {
       <div class="note"><b style="color:var(--blueDark)">파랑</b> = 판매 기준 이론원가 · <b style="color:#B35500">주황</b> = 입고 기준 당일원가 (입고금액 ÷ Net Sales). 행을 누르면 그날의 메뉴별 P-Mix·이론원가를 봅니다. 입고 = 드라이브 Cost Calculation 일별 입고금액.<span class="en2">Blue = theoretical cost from sales · Orange = daily cost from purchases (purchases ÷ Net Sales). Tap a row to see that day's P-Mix and theoretical cost by menu. Purchases = daily receiving amount from the Drive Cost Calculation sheet.</span></div>`;
   } else if (tab === "meat") {
     body = meatTab(s, st, mon, arg === undefined || arg === "" ? -1 : +arg);
+  } else if (tab === "yield") {
+    body = yieldTab(s, st, mon, arg === undefined || arg === "" ? -1 : +arg);
   } else if (tab === "pmix") {
     body = `<div class="note">${monLabel(mon)} 누계 · Menu Group별 (이론원가 큰 순) · Net 대비 = 이론원가 ÷ 기간 Net Sales<span class="en2">${monEn(mon)} month-to-date · by Menu Group (highest theoretical cost first) · % of Net = theoretical cost ÷ period Net Sales</span></div>${pmixTable(s, agg, net)}`;
   } else {
@@ -767,9 +837,9 @@ function erpStoreView(v, st, mon, tab, arg) {
   }
   v.innerHTML = `${head}
     <div class="chips">${s.months.slice().reverse().map(m => `<button class="chip${m === mon ? " on" : ""}" onclick="location.replace('#/erp/${st}/${m}/${tab}')">${monChip(m)}</button>`).join("")}</div>
-    ${tab === "meat" ? "" : erpKpis(net, food, theo, open, monLabel(mon).slice(6) + " 누계 · " + monEn(mon) + " MTD")}
-    ${tab === "meat" ? "" : actualBlock(s, mon, net, theo)}
-    <div class="tabs">${[["daily", "일별<span class=\"en2\">Daily</span>"], ["pmix", "메뉴 P-Mix<span class=\"en2\">Menu P-Mix</span>"], ["meat", "육류 과부족<span class=\"en2\">Meat Variance</span>"], ["map", `매핑필요 ${unm.length}<span class="en2">Unmapped</span>`]].map(([k, t]) => `<button class="tab${k === tab ? " on" : ""}" onclick="location.replace('#/erp/${st}/${mon}/${k}')">${t}</button>`).join("")}</div>
+    ${tab === "meat" || tab === "yield" ? "" : erpKpis(net, food, theo, open, monLabel(mon).slice(6) + " 누계 · " + monEn(mon) + " MTD")}
+    ${tab === "meat" || tab === "yield" ? "" : actualBlock(s, mon, net, theo)}
+    <div class="tabs">${[["daily", "일별<span class=\"en2\">Daily</span>"], ["pmix", "메뉴 P-Mix<span class=\"en2\">Menu P-Mix</span>"], ["meat", "육류 과부족<span class=\"en2\">Meat Variance</span>"], ["yield", "육류 수율<span class=\"en2\">Meat Yield</span>"], ["map", `매핑필요 ${unm.length}<span class="en2">Unmapped</span>`]].map(([k, t]) => `<button class="tab${k === tab ? " on" : ""}" onclick="location.replace('#/erp/${st}/${mon}/${k}')">${t}</button>`).join("")}</div>
     ${body}
     <div class="foot">매출 기준 ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · 마지막 영업일 ${esc(s.lastDate)}<span class="en2">Sales as of ${esc(String(e.generatedAt || "").replace("T", " ").slice(0, 16))} · Last business day ${esc(s.lastDate)}</span></div>`;
 }
