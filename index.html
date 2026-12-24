@@ -177,6 +177,16 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .dtable.costcmp td{padding:5px 8px;font-size:14px}
 .dtable.costcmp td .en2{font-size:10px;line-height:1.15;margin-top:0}
 .dtable.costcmp tr.grp td:not(.l){text-align:right}
+/* Pmix 비교: 그룹만 한 화면에, 누르면 메뉴 펼침 */
+.dtable.pxcmp th{padding:3px 3px;font-size:11px}
+.dtable.pxcmp th .chip{padding:2px 6px;font-size:10.5px;margin-top:3px}
+.dtable.pxcmp td{padding:3px 4px;font-size:11.5px;line-height:1.3}
+.dtable.pxcmp tr.grp td{padding:3px 4px;background:#fff!important;color:var(--navy);border-bottom-color:var(--border)}
+.dtable.pxcmp tr.grp td:first-child{white-space:normal}
+.dtable.pxcmp tr.grp.open td{background:var(--navy2)!important;color:#fff}
+.dtable.pxcmp tr.mi td{background:var(--tint)}
+.dtable.pxcmp .ar{display:inline-block;width:11px}
+.dtable.pxcmp tr.mi .cr{margin-left:0;font-size:10px;white-space:normal}
 details.note summary{cursor:pointer;color:var(--blueDark);font-weight:700}
 /* 일별: A = Net·이론원가·이론원가율(파랑) / B = 입고금액·당일원가율(주황) 비교 */
 .dtable th.ga{background:var(--blue)}
@@ -718,21 +728,30 @@ function erpCmpView(v, kind, mon) {
   }).join("")).join("");
   const gl = [...groups.entries()].map(([g, list]) => ({ g, list, s: sts.reduce((a, st) => a + sum(list, st, "sl"), 0) }))
     .sort((a, b) => b.s - a.s);
-  const body = gl.map(({ g, list }) => `<tr class="grp"><td>${esc(g)}</td>${cells(list, true)}</tr>` +
+  const body = gl.map(({ g, list }, gi) => `<tr class="grp go" data-g="${gi}"><td><span class="ar">▸</span>${esc(g)}</td>${cells(list, true)}</tr>` +
     list.sort((a, b) => sts.reduce((t, st) => t + (b.v[st]?.q || 0) - (a.v[st]?.q || 0), 0))
       .map(r => {
-        const cr = sts.filter(st => r.v[st] && r.v[st].cr != null).map(st => `${st} ${pct(r.v[st].cr)}`).join(" · ");
-        return `<tr><td class="l">${esc(r.name)}${cr ? ` <span class="cr">(${cr})</span>` : ""}</td>${cells([r])}</tr>`;
+        const cs = sts.filter(st => r.v[st] && r.v[st].cr != null).map(st => [st, pct(r.v[st].cr)]);
+        const cr = cs.length === sts.length && cs.every(x => x[1] === cs[0][1]) ? cs[0][1] : cs.map(x => x.join(" ")).join(" · ");   // 두 매장 같으면 한 번만
+        return `<tr class="mi hidden" data-m="${gi}"><td class="l">${esc(r.name)}${cr ? ` <span class="cr">(${cr})</span>` : ""}</td>${cells([r])}</tr>`;
       }).join("")).join("");
   const sub = sts.map(st => `<th>${st}</th>`).join("");
   v.innerHTML = `${head}
-    <div class="kpis3">${sts.map((st, i) => `<div class="kpi${i ? "" : " dark"}"><div class="kl">${st} · Net Sales</div><div class="kv">${usd(D[st].net, 0)}</div></div>`).join("")}</div>
-    <div class="note">${monLabel(mon)} 누계 · Menu Group별 (매출 큰 순) · 같은 POS 메뉴 이름끼리 나란히 비교 · <b style="color:#E8710A">(%)</b> = 메뉴 원가율 (메뉴 원가 ÷ 판매가)<span class="en2">${monEn(mon)} month-to-date · by Menu Group (highest sales first) · same POS item names side by side · <b style="color:#E8710A">(%)</b> = menu cost % (menu cost ÷ menu price)</span></div>
-    <div class="tbl-wrap"><table class="dtable cmp"><thead>
-      <tr><th class="l" rowspan="2">메뉴 (Menu Group) <span style="color:#FFB067">(원가율)</span><span class="en2">Menu (cost %)</span></th><th colspan="${sts.length}">수량<span class="en2">Qty</span></th><th colspan="${sts.length}">매출<span class="en2">Sales</span></th></tr>
+    <div class="tbl-wrap fitw"><table class="dtable cmp fit pxcmp"><thead>
+      <tr><th class="l" rowspan="2">메뉴 그룹<span class="en2">Menu Group</span><button class="chip" id="pxAll"></button></th><th colspan="${sts.length}">수량<span class="en2">Qty</span></th><th colspan="${sts.length}">매출<span class="en2">Sales</span></th></tr>
       <tr>${sub}${sub}</tr></thead>
       <tbody>${body || `<tr><td colspan="${1 + sts.length * 2}" class="l" style="text-align:center;padding:24px">판매 기록 없음 · No sales</td></tr>`}</tbody>
-      <tfoot><tr><td class="l">합계 Total</td>${cells(all, true)}</tr></tfoot></table></div>`;
+      <tfoot><tr><td class="l">합계 Total</td>${cells(all, true)}</tr>
+      <tr><td class="l">Net Sales</td>${sts.map(() => "<td></td>").join("")}${sts.map(st => `<td>${usd(D[st].net, 0)}</td>`).join("")}</tr></tfoot></table></div>
+    <details class="note"><summary>보는 법 · Guide</summary>${monLabel(mon)} 누계 · Menu Group별 (매출 큰 순) · 그룹을 누르면 메뉴가 펼쳐집니다 · 같은 POS 메뉴 이름끼리 나란히 비교 · <b style="color:#E8710A">(%)</b> = 메뉴 원가율 (메뉴 원가 ÷ 판매가), 두 매장이 같으면 한 번만 표시<span class="en2">${monEn(mon)} month-to-date · by Menu Group (highest sales first) · tap a group to see its menus · same POS item names side by side · <b style="color:#E8710A">(%)</b> = menu cost % (menu cost ÷ menu price), shown once when both stores match</span></details>`;
+  const gr = [...v.querySelectorAll("tr[data-g]")], btn = document.getElementById("pxAll");
+  const isOpen = t => t.classList.contains("open");
+  const set = (t, on) => { t.classList.toggle("open", on); t.querySelector(".ar").textContent = on ? "▾" : "▸";
+    v.querySelectorAll(`tr[data-m="${t.dataset.g}"]`).forEach(x => x.classList.toggle("hidden", !on)); };
+  const lab = () => { btn.textContent = gr.length && gr.every(isOpen) ? "모두 접기 ▴" : "모두 펼치기 ▾"; };
+  gr.forEach(t => t.onclick = () => { set(t, !isOpen(t)); lab(); });
+  btn.onclick = () => { const on = !gr.every(isOpen); gr.forEach(t => set(t, on)); lab(); };
+  lab();
 }
 // 기간 P-Mix 집계: itemIdx → [qty, sales]
 function erpAgg(s, dates) {
