@@ -187,6 +187,10 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .dtable.pxcmp tr.mi td{background:var(--tint)}
 .dtable.pxcmp .ar{display:inline-block;width:11px}
 .dtable.pxcmp tr.mi .cr{margin-left:0;font-size:10px;white-space:normal}
+/* 육류 비교: 한 화면에 맞춤 */
+.dtable.meatcmp th{padding:4px 3px}
+.dtable.meatcmp td{padding:3px 4px;font-size:12px;line-height:1.2}
+.dtable.meatcmp .cutE{font-size:9px;white-space:nowrap}
 details.note summary{cursor:pointer;color:var(--blueDark);font-weight:700}
 /* 일별: A = Net·이론원가·이론원가율(파랑) / B = 입고금액·당일원가율(주황) 비교 */
 .dtable th.ga{background:var(--blue)}
@@ -666,15 +670,16 @@ function erpCmpView(v, kind, mon) {
     const has = st => M[st].some(c => c.act != null);
     const tot = (st, f) => M[st].reduce((a, c) => a + (c[f] || 0), 0);
     v.innerHTML = `${head}
-      <div class="tbl-wrap fitw"><table class="dtable cmp fit"><thead>
+      <div class="tbl-wrap fitw"><table class="dtable cmp fit meatcmp"><thead>
         <tr><th class="l" rowspan="2">육류 부위<span class="en2">Cut</span></th><th colspan="${sts.length}">과부족(LB)<span class="en2">Over/Short</span></th><th colspan="${sts.length}">차이금액<span class="en2">$</span></th></tr>
         <tr>${[0, 1].map(() => sts.map(st => `<th>${st}</th>`).join("")).join("")}</tr></thead><tbody>
         ${names.map((n, i) => `<tr><td class="l">${cutName(n)}</td>${sts.map(st => `<td>${sgn(M[st][i]?.diff, x => fmt(x, 1))}</td>`).join("")}${sts.map(st => `<td>${sgn(M[st][i]?.usd, x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0))}</td>`).join("")}</tr>`).join("")
           || `<tr><td colspan="${1 + sts.length * 2}" class="l" style="text-align:center;padding:24px">자료 없음 · No data</td></tr>`}</tbody>
         <tfoot><tr><td class="l">합계 Total</td>${sts.map(st => `<td>${has(st) ? sgn(tot(st, "diff"), x => fmt(x, 1)) : "-"}</td>`).join("")}${sts.map(st => `<td>${has(st) ? sgn(tot(st, "usd"), x => (x < 0 ? "-" : "") + usd(Math.abs(x), 0)) : "-"}</td>`).join("")}</tr></tfoot></table></div>
       ${sts.some(st => !has(st)) ? `<div class="note">${sts.filter(st => !has(st)).join(" · ")}: ${monLabel(mon)} 재고 자료가 없어 차이가 나오지 않습니다.<span class="en2">No month-end inventory yet, so no variance.</span></div>` : ""}
+      <details class="note"><summary>계산 기준 · Basis</summary>
       <div class="note">부위를 자세히 보려면 매장 화면 → '육류 과부족' 탭에서 부위를 누르세요.<span class="en2">For the basis of each cut, open a store → 'Meat Variance' tab and tap a cut.</span></div>
-      ${(D[sts[0]].s.meat || {})[mon] ? meatNote(D[sts[0]].s.meat[mon]) : ""}`;
+      ${(D[sts[0]].s.meat || {})[mon] ? meatNote(D[sts[0]].s.meat[mon]) : ""}</details>`;
     return;
   }
   if (kind === "cost") {
