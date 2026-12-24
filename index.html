@@ -568,7 +568,7 @@ function yieldCalc(c) {
   const std = net && m.ideal ? net / m.ideal : null, y = net && m.act > 0 ? net / m.act : null;
   const r = y == null || !std ? null : y / std;   // 기준 대비
   // 기준의 50% 미만·120% 초과, 실사용 0 이하 = 재고·입고 입력이나 레시피 확인 대상
-  const st = m.act == null || !net ? null : r == null || r < 0.5 || r > 1.2 || y > 1.0001 ? "chk" : r >= 0.95 ? "ok" : "low";
+  const st = m.act == null || !net ? null : r == null || r < 0.5 || r > 1.2 || y > 1.0001 ? "chk" : r > 1 ? "ok" : "low";
   return { ...m, net, std, y, st };
 }
 const YST = { ok: ["양호", "OK", "var(--blueDark)"], low: ["낮음", "Low", "var(--red)"], chk: ["확인", "Check", "#B35500"] };
@@ -580,9 +580,9 @@ function yieldTot(C) {
 }
 function yieldNote(rep) {
   return `<div class="note">제공량 = 판매수량 × 1인분 레시피 중량(손질 후) · 실사용 = 기초 + 입고 − 기말 · <b>실제수율 = 제공량 ÷ 실사용</b> · 기준수율 = 레시피 수율표 (판매 메뉴 가중평균) · 손실금액 = 기준수율보다 더 쓴 원육 × 평균 입고단가 (<b style="color:var(--red)">+ 손실</b> / <b style="color:var(--blueDark)">− 절감</b>)<br>
-    <b style="color:var(--blueDark)">양호</b> = 기준의 95% 이상 · <b style="color:var(--red)">낮음</b> = 기준의 95% 미만 · <b style="color:#B35500">확인</b> = 기준의 50% 미만이거나 120% 초과, 또는 100% 초과 → 재고 실사·입고 부위·레시피 중량 확인<br>
+    <b style="color:var(--blueDark)">양호</b> = 기준수율보다 높음 · <b style="color:var(--red)">낮음</b> = 기준수율 이하 · <b style="color:#B35500">확인</b> = 기준의 50% 미만이거나 120% 초과, 또는 100% 초과 → 재고 실사·입고 부위·레시피 중량 확인<br>
     레시피 ${esc(fmtMonth(rep.ver))} · ${esc(rep.rules || "")}
-    <span class="en2">Served = qty sold × recipe weight per serving (trimmed) · Used = opening + purchases − closing · Actual yield = served ÷ used · Standard = recipe yield table (sales-weighted) · Loss $ = raw meat used beyond standard × avg purchase price (+ loss / − saving) · OK ≥ 95% of standard · Low < 95% · Check = below 50% or above 120% of standard, or over 100%: verify counts, receiving cut and recipe weights</span></div>`;
+    <span class="en2">Served = qty sold × recipe weight per serving (trimmed) · Used = opening + purchases − closing · Actual yield = served ÷ used · Standard = recipe yield table (sales-weighted) · Loss $ = raw meat used beyond standard × avg purchase price (+ loss / − saving) · OK = above standard · Low = at or below standard · Check = below 50% or above 120% of standard, or over 100%: verify counts, receiving cut and recipe weights</span></div>`;
 }
 function yieldTab(s, st, mon, sel) {
   const rep = (s.meat || {})[mon];
