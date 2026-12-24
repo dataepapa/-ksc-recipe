@@ -171,6 +171,13 @@ main{max-width:980px;margin:0 auto;padding:16px 16px calc(28px + var(--safe-b))}
 .dtable.fit td{padding:5px 4px;line-height:1.2}
 .dtable.fit td.l,.dtable.cmp.fit td.l{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 .dtable.fit .cutE{display:block;font-size:9.5px;line-height:1.1;color:var(--muted);font-weight:400}
+/* 원가 비교: 한 화면에 맞춤 */
+.dtable.costcmp{font-size:14px}
+.dtable.costcmp th{font-size:13px}
+.dtable.costcmp td{padding:5px 8px;font-size:14px}
+.dtable.costcmp td .en2{font-size:10px;line-height:1.15;margin-top:0}
+.dtable.costcmp tr.grp td:not(.l){text-align:right}
+details.note summary{cursor:pointer;color:var(--blueDark);font-weight:700}
 /* 일별: A = Net·이론원가·이론원가율(파랑) / B = 입고금액·당일원가율(주황) 비교 */
 .dtable th.ga{background:var(--blue)}
 .dtable th.gb{background:#C25E00}
@@ -668,26 +675,26 @@ function erpCmpView(v, kind, mon) {
       return { a, net, use, ar: ratio(use, net), tr: ratio(theo, net) };
     };
     const V = Object.fromEntries(sts.map(st => [st, val(st)]));
-    const money = x => x == null ? `<span class="warn">미입력 Not entered</span>` : usd(x, 0);
+    const money = x => x == null ? `<span class="warn">미입력<span class="cutE">Not entered</span></span>` : usd(x, 0);
     const row = (lab, f, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td class="l">${lab}</td>${sts.map(st => `<td>${f(V[st], st)}</td>`).join("")}</tr>`;
     v.innerHTML = `${head}
-      <div class="tbl-wrap"><table class="dtable"><thead><tr>${th}</tr></thead><tbody>
+      <div class="tbl-wrap fitw"><table class="dtable fit costcmp"><thead><tr>${th}</tr></thead><tbody>
         ${row("기초재고금액<span class=\"en2\">Opening Inventory</span>", x => x.a ? money(x.a.open) : "-")}
         ${row("입고금액<span class=\"en2\">Purchases</span>", x => x.a ? usd(x.a.rcv, 0) : "-")}
         ${row("기말재고금액<span class=\"en2\">Closing Inventory</span>", x => x.a ? money(x.a.close) : "-")}
-        ${row("사용금액 (기초+입고−기말)<span class=\"en2\">Usage (Opening + Purchases − Closing)</span>", x => x.use == null ? "-" : usd(x.use, 0))}
+        ${row("사용금액<span class=\"en2\">Usage</span>", x => x.use == null ? "-" : usd(x.use, 0))}
         ${row("Net Sales", x => usd(x.net, 0))}
-        ${row("재고 실사 기준<span class=\"en2\">Inventory count</span>", x => x.a ? (x.a.cnt == null ? "15일 실사 전 (기말 = 전월 재고)" : cntLabel(mon, x.a.cnt)) : "-")}
-        ${row("재고반영 원가율 (Net Sales 기준)<span class=\"en2\">Actual Food Cost % (inventory-adjusted, of Net Sales)</span>", x => x.ar == null ? "-" : `<b>${pct(x.ar)}</b>`, "grp")}
-        ${row("이론원가율 (참고)<span class=\"en2\">Theoretical Cost % (ref.)</span>", x => pct(x.tr))}
-        ${row("차이 (재고반영 − 이론)<span class=\"en2\">Variance (Actual − Theoretical)</span>", x => x.ar == null || x.tr == null ? "-" : `<b style="color:var(--red)">${x.ar - x.tr >= 0 ? "+" : ""}${fmt((x.ar - x.tr) * 100, 1)}%p</b>`)}
+        ${row("재고 실사 기준<span class=\"en2\">Inventory count</span>", x => x.a ? (x.a.cnt == null ? `실사 전<span class="cutE">기말 = 전월 재고</span>` : x.a.cnt >= eomDay(mon) ? "말일" : `${+mon.slice(5, 7)}/${x.a.cnt}<span class="cutE">1~${x.a.cnt}일</span>`) : "-")}
+        ${row("재고반영 원가율<span class=\"en2\">Actual Food Cost %</span>", x => x.ar == null ? "-" : `<b>${pct(x.ar)}</b>`, "grp")}
+        ${row("이론원가율<span class=\"en2\">Theoretical Cost %</span>", x => pct(x.tr))}
+        ${row("차이<span class=\"en2\">Actual − Theoretical</span>", x => x.ar == null || x.tr == null ? "-" : `<b style="color:var(--red)">${x.ar - x.tr >= 0 ? "+" : ""}${fmt((x.ar - x.tr) * 100, 1)}%p</b>`)}
       </tbody></table></div>
-      <div class="note">${monLabel(mon)} · 매출 기준일 ${sts.map(st => `${st} ~${D[st].last}`).join(" · ")}<br>
-        재고반영 원가율 = (기초재고 + 입고 − 기말재고) ÷ Net Sales. 재고·입고 = 드라이브 매장별 Cost Calculation, Net Sales = 매출 대시보드.
+      <details class="note"><summary>계산 기준 · Basis</summary>${monLabel(mon)} · 매출 기준일 ${sts.map(st => `${st} ~${D[st].last}`).join(" · ")}<br>
+        사용금액 = 기초재고 + 입고 − 기말재고 · 재고반영 원가율 = 사용금액 ÷ Net Sales · 차이 = 재고반영 − 이론. 실사일이 있으면 입고·매출도 그날까지입니다. 재고·입고 = 드라이브 매장별 Cost Calculation, Net Sales = 매출 대시보드.
         기말재고가 '미입력'이면 드라이브 시트에 월말 재고가 아직 없는 것입니다.
         <span class="en2">${monEn(mon)} · Sales through ${sts.map(st => `${st} ${D[st].last}`).join(" · ")}<br>
         Actual food cost % = (opening inventory + purchases − closing inventory) ÷ Net Sales. Inventory & purchases: each store's Cost Calculation sheet on Google Drive; Net Sales: sales dashboard.
-        'Not entered' means the month-end inventory is not yet in the Drive sheet.</span></div>`;
+        'Not entered' means the month-end inventory is not yet in the Drive sheet.</span></details>`;
     return;
   }
   // Pmix 비교: 메뉴 이름으로 두 매장 합침
